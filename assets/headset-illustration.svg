@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512">
+  <title>Headset Desk — ilustração genérica original de headset</title>
+  <desc>Desenho frontal de um headset sem marcas, inscrições ou elementos de um fabricante. Criado para o projeto Headset Desk, licença MIT.</desc>
+  <defs>
+    <linearGradient id="band" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#737373"/><stop offset=".45" stop-color="#3b3b3b"/><stop offset="1" stop-color="#282828"/>
+    </linearGradient>
+    <linearGradient id="shell" x1="0" y1="0" x2="1" y2=".6">
+      <stop offset="0" stop-color="#686868"/><stop offset=".15" stop-color="#434343"/><stop offset="1" stop-color="#202020"/>
+    </linearGradient>
+    <linearGradient id="pad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#111"/><stop offset=".5" stop-color="#242424"/><stop offset="1" stop-color="#111"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="256" cy="475" rx="150" ry="10" fill="#000" opacity=".25"/>
+  <path d="M108 273v-53c0-86 65-153 148-153s148 67 148 153v53" fill="none" stroke="#151515" stroke-width="32" stroke-linecap="round"/>
+  <path d="M108 263v-43c0-86 65-153 148-153s148 67 148 153v43" fill="none" stroke="url(#band)" stroke-width="23" stroke-linecap="round"/>
+  <path d="M109 219c0-84 65-150 147-150s147 66 147 150" fill="none" stroke="#929292" stroke-width="2" opacity=".6"/>
+  <path d="M136 209c4-67 54-115 120-115s116 48 120 115" fill="none" stroke="#242424" stroke-width="17" stroke-linecap="round"/>
+  <path d="M145 181c18-47 58-73 111-73s93 26 111 73" fill="none" stroke="#373737" stroke-width="3" stroke-linecap="round"/>
+  <rect x="94" y="220" width="27" height="64" rx="9" fill="#8a8a8a"/>
+  <rect x="391" y="220" width="27" height="64" rx="9" fill="#8a8a8a"/>
+  <rect x="115" y="250" width="45" height="133" rx="20" fill="url(#pad)" stroke="#484848" stroke-width="2"/>
+  <rect x="352" y="250" width="45" height="133" rx="20" fill="url(#pad)" stroke="#484848" stroke-width="2"/>
+  <rect x="64" y="239" width="75" height="160" rx="29" fill="url(#shell)" stroke="#797979" stroke-width="1.5"/>
+  <rect x="373" y="239" width="75" height="160" rx="29" fill="url(#shell)" stroke="#797979" stroke-width="1.5"/>
+  <rect x="79" y="255" width="36" height="127" rx="15" fill="#252525" stroke="#414141"/>
+  <rect x="397" y="255" width="36" height="127" rx="15" fill="#252525" stroke="#414141"/>
+  <path d="M91 282v74m330-74v74" fill="none" stroke="#9b9b9b" stroke-width="3" stroke-linecap="round"/>
+  <path d="M104 390c0 43 43 63 119 63" fill="none" stroke="#282828" stroke-width="13" stroke-linecap="round"/>
+  <path d="M104 390c0 43 43 63 119 63" fill="none" stroke="#858585" stroke-width="6" stroke-linecap="round"/>
+  <rect x="215" y="444" width="54" height="17" rx="8.5" fill="#bcbcbc"/>
+  <path d="M229 450h25" stroke="#747474" stroke-width="2" stroke-linecap="round"/>
+</svg>

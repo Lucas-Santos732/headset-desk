@@ -1,0 +1,20 @@
+[package]
+name = "headset-desk"
+version = "0.1.0"
+edition = "2024"
+description = "Headset Desk — controlador não oficial para Havit Fuxi H3 no Linux"
+license = "MIT"
+readme = "README.md"
+keywords = ["linux", "headset", "pipewire", "alsa", "audio-control"]
+categories = ["multimedia::audio", "gui"]
+
+[dependencies]
+alsa = "0.11"
+eframe = { version = "0.33", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+libpulse-binding = "2.30"
+serde_json = "1"
+zbus = "5"
+
+[profile.release]
+strip = true

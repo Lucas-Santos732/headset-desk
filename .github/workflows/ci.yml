@@ -1,0 +1,39 @@
+name: Linux CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libpulse-dev libudev-dev libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libgl1-mesa-dev desktop-file-utils
+      - name: Set up Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt
+          rustup default stable
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Test without hardware
+        run: cargo test --locked
+      - name: Build release
+        run: cargo build --release --locked
+      - name: Validate launcher
+        run: desktop-file-validate headset-desk.desktop
+      - name: Smoke test user installer
+        run: python3 scripts/install.py --skip-build --prefix "$RUNNER_TEMP/headset-desk install"
+      - name: Check executable
+        run: ./target/release/headset-desk --help

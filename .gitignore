@@ -1,0 +1,14 @@
+/target/
+/dist/
+/core
+/core.*
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+*.log
+*.swp
+*~
+.DS_Store
+.idea/

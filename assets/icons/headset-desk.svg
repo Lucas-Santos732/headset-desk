@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Headset Desk — ícone original de headset</title>
+  <rect x="7" y="7" width="242" height="242" rx="55" fill="#161616" stroke="#515151" stroke-width="2"/>
+  <path d="M64 137v-23a64 64 0 0 1 128 0v23" fill="none" stroke="#ededed" stroke-width="15" stroke-linecap="round"/>
+  <path d="M82 96a49 49 0 0 1 92 0" fill="none" stroke="#777" stroke-width="5" stroke-linecap="round"/>
+  <rect x="49" y="114" width="36" height="70" rx="14" fill="#ededed"/>
+  <rect x="171" y="114" width="36" height="70" rx="14" fill="#ededed"/>
+  <path d="M73 127v43m110-43v43" stroke="#888" stroke-width="4" stroke-linecap="round"/>
+  <path d="M188 179c0 21-20 28-43 28" fill="none" stroke="#ededed" stroke-width="8" stroke-linecap="round"/>
+  <rect x="122" y="200" width="34" height="13" rx="6.5" fill="#ededed"/>
+</svg>

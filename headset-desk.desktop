@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Headset Desk
+GenericName=Controlador de headset
+Comment=Controlador não oficial para Havit Fuxi H3
+Exec=headset-desk
+Icon=headset-desk
+Terminal=false
+Categories=AudioVideo;Audio;
+StartupNotify=true
+StartupWMClass=headset-desk
