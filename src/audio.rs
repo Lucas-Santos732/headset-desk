@@ -1,8 +1,9 @@
+use crate::fs_safe;
 use alsa::mixer::{Mixer, Selem, SelemChannelId};
 use serde_json::Value;
 use std::{
-    env, fs,
-    io::{Read, Write},
+    fs,
+    io::{ErrorKind, Read},
     path::PathBuf,
     process::{Command, Stdio},
     thread,
@@ -11,6 +12,7 @@ use std::{
 
 type Result<T> = std::result::Result<T, String>;
 const MARKER: &str = "Managed by headset-desk";
+const MAX_RULE_BYTES: u64 = 8192;
 
 #[derive(Clone, Debug)]
 pub struct Microphone {
@@ -32,7 +34,7 @@ pub struct State {
     pub microphone: Option<Microphone>,
 }
 
-fn command(program: &str, args: &[&str]) -> Result<String> {
+pub(crate) fn run_command(program: &str, args: &[&str]) -> Result<String> {
     let mut child = Command::new(program)
         .args(args)
         .env("LC_ALL", "C")
@@ -44,12 +46,12 @@ fn command(program: &str, args: &[&str]) -> Result<String> {
     let mut stderr = child.stderr.take().unwrap();
     let out = thread::spawn(move || {
         let mut s = String::new();
-        let _ = stdout.read_to_string(&mut s);
+        let _ = (&mut stdout).take(65536).read_to_string(&mut s);
         s
     });
     let err = thread::spawn(move || {
         let mut s = String::new();
-        let _ = stderr.read_to_string(&mut s);
+        let _ = (&mut stderr).take(65536).read_to_string(&mut s);
         s
     });
     let start = Instant::now();
@@ -316,34 +318,35 @@ monitor.alsa.rules = [ {{
 
 fn rule_path(root: &std::path::Path, relative: &str, content: &str) -> Result<PathBuf> {
     let new = root.join(relative);
-    if new.exists() {
+    if fs::symlink_metadata(&new).is_ok() {
         return Ok(new);
     }
     // Keep a recognized pre-rename rule in place instead of creating a duplicate.
     let legacy = root.join(relative.replace("headset-desk", "havit-fuxi-h3"));
-    if legacy.exists() {
-        let expected = content.replace("Managed by headset-desk", "Managed by havit-fuxi-h3");
-        if fs::read_to_string(&legacy).map_err(|e| e.to_string())? != expected {
-            return Err(format!(
-                "Regra legada personalizada preservada; revise antes de ativar: {}",
-                legacy.display()
-            ));
+    match fs_safe::read_regular_bounded(&legacy, MAX_RULE_BYTES) {
+        Ok(existing) => {
+            let expected = content.replace("Managed by headset-desk", "Managed by havit-fuxi-h3");
+            if existing != expected {
+                return Err(format!(
+                    "Regra legada personalizada preservada; revise antes de ativar: {}",
+                    legacy.display()
+                ));
+            }
+            Ok(legacy)
         }
-        return Ok(legacy);
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(new),
+        Err(error) => Err(format!(
+            "Regra legada preservada ({error}); revise antes de ativar: {}",
+            legacy.display()
+        )),
     }
-    Ok(new)
 }
 
 pub fn enable() -> Result<State> {
     let before = inspect()?;
-    let (relative, content) = config(&command("wireplumber", &["--version"])?)?;
-    let base = env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")))
-        .ok_or("Diretório de configuração do usuário indisponível")?;
+    let (relative, content) = config(&run_command("wireplumber", &["--version"])?)?;
+    let base = fs_safe::config_root()?;
     let path = rule_path(&base.join("wireplumber"), relative, &content)?;
-    fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
     let content = if path
         .file_name()
         .and_then(|name| name.to_str())
@@ -353,23 +356,16 @@ pub fn enable() -> Result<State> {
     } else {
         content
     };
-    match fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)
+    let created = fs_safe::write_new_no_overwrite(&path, content.as_bytes(), 0o700, 0o600)
+        .map_err(|e| e.to_string())?;
+    if !created
+        && fs_safe::read_regular_bounded(&path, MAX_RULE_BYTES)
+            .map_err(|e| format!("Arquivo existente preservado ({e}): {}", path.display()))?
+            != content
     {
-        Ok(mut file) => {
-            file.write_all(content.as_bytes())
-                .map_err(|e| e.to_string())?;
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-            if fs::read_to_string(&path).map_err(|e| e.to_string())? != content {
-                return Err(format!("Arquivo existente preservado: {}", path.display()));
-            }
-        }
-        Err(e) => return Err(e.to_string()),
+        return Err(format!("Arquivo existente preservado: {}", path.display()));
     }
-    command("systemctl", &["--user", "restart", "wireplumber"]).map_err(|e| {
+    run_command("systemctl", &["--user", "restart", "wireplumber"]).map_err(|e| {
         format!(
             "Configuração salva em {}. Reinicie o WirePlumber: {e}",
             path.display()
@@ -402,7 +398,7 @@ mod tests {
     use super::*;
     #[test]
     fn legacy_rules_are_reused_only_when_unchanged() {
-        let root = std::env::temp_dir().join(format!("headset-desk-rules-{}", std::process::id()));
+        let root = fs_safe::temp_test_dir("headset-desk-rules");
         let (relative, content) = config("wireplumber 0.5.8").unwrap();
         let legacy = root.join(relative.replace("headset-desk", "havit-fuxi-h3"));
         fs::create_dir_all(legacy.parent().unwrap()).unwrap();

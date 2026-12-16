@@ -6,18 +6,18 @@ use std::{
     thread,
     time::Duration,
 };
-use zbus::{
-    blocking::{Connection, Proxy},
-    zvariant::{OwnedObjectPath, OwnedValue},
-};
-type Properties = HashMap<String, OwnedValue>;
+use zbus::{Connection, OwnedObjectPath, OwnedVariant, Proxy, block_on, connection::Builder};
+
+type Properties = HashMap<String, OwnedVariant>;
 type Objects = HashMap<OwnedObjectPath, HashMap<String, Properties>>;
+
 #[derive(Clone, Debug)]
 pub enum Report {
     Level { percent: f32, source: &'static str },
     Unavailable(String),
     Error(String),
 }
+
 fn model_matches(name: &str) -> bool {
     let normalized: String = name
         .chars()
@@ -26,12 +26,15 @@ fn model_matches(name: &str) -> bool {
         .collect();
     normalized == "fuxih3" || normalized == "havitfuxih3"
 }
+
 fn percentage(value: f64) -> Option<f32> {
     (value.is_finite() && (0.0..=100.0).contains(&value)).then_some(value as f32)
 }
+
 fn text<'a>(props: &'a Properties, key: &str) -> Option<&'a str> {
     props.get(key).and_then(|v| <&str>::try_from(v).ok())
 }
+
 fn bluez(objects: &Objects) -> Option<Report> {
     let mut values = Vec::new();
     for interfaces in objects.values() {
@@ -70,6 +73,7 @@ fn bluez(objects: &Objects) -> Option<Report> {
         None
     }
 }
+
 fn sysfs() -> Option<Report> {
     let mut values = Vec::new();
     for item in fs::read_dir("/sys/class/power_supply").ok()?.flatten() {
@@ -98,14 +102,16 @@ fn sysfs() -> Option<Report> {
         None
     }
 }
-fn upower(connection: &Connection) -> zbus::Result<Option<Report>> {
+
+async fn upower(connection: &Connection) -> zbus::Result<Option<Report>> {
     let proxy = Proxy::new(
         connection,
         "org.freedesktop.UPower",
         "/org/freedesktop/UPower",
         "org.freedesktop.UPower",
-    )?;
-    let devices: Vec<OwnedObjectPath> = proxy.call("EnumerateDevices", &())?;
+    )
+    .await?;
+    let devices: Vec<OwnedObjectPath> = proxy.call("EnumerateDevices", &()).await?;
     let mut values = Vec::new();
     for path in devices {
         let proxy = Proxy::new(
@@ -113,8 +119,11 @@ fn upower(connection: &Connection) -> zbus::Result<Option<Report>> {
             "org.freedesktop.UPower",
             path.as_str(),
             "org.freedesktop.DBus.Properties",
-        )?;
-        let properties: Properties = proxy.call("GetAll", &("org.freedesktop.UPower.Device",))?;
+        )
+        .await?;
+        let properties: Properties = proxy
+            .call("GetAll", &("org.freedesktop.UPower.Device",))
+            .await?;
         if !text(&properties, "Model").is_some_and(model_matches) {
             continue;
         }
@@ -146,34 +155,41 @@ fn upower(connection: &Connection) -> zbus::Result<Option<Report>> {
         None
     })
 }
+
 pub fn inspect() -> Report {
     if let Some(value) = sysfs() {
         return value;
     }
-    let connection = match zbus::blocking::connection::Builder::system()
-        .and_then(|b| b.method_timeout(Duration::from_secs(3)).build())
-    {
-        Ok(connection) => connection,
-        Err(_) => return Report::Error("Sem acesso ao serviço de bateria do Linux.".into()),
-    };
-    let objects = Proxy::new(
-        &connection,
-        "org.bluez",
-        "/",
-        "org.freedesktop.DBus.ObjectManager",
-    )
-    .and_then(|proxy| proxy.call::<_, _, Objects>("GetManagedObjects", &()));
-    if let Ok(objects) = &objects {
-        if let Some(value) = bluez(objects) {
+    block_on(async {
+        let connection = match Builder::system()
+            .method_timeout(Duration::from_secs(3))
+            .build()
+            .await
+        {
+            Ok(connection) => connection,
+            Err(_) => return Report::Error("Sem acesso ao serviço de bateria do Linux.".into()),
+        };
+        if let Ok(proxy) = Proxy::new(
+            &connection,
+            "org.bluez",
+            "/",
+            "org.freedesktop.DBus.ObjectManager",
+        )
+        .await
+            && let Ok(objects) = proxy.call::<_, _, Objects>("GetManagedObjects", &()).await
+            && let Some(value) = bluez(&objects)
+        {
             return value;
         }
-    }
-    let power = upower(&connection);
-    if let Ok(Some(value)) = power {
-        return value;
-    }
-    Report::Unavailable("O dongle USB não informou a bateria. No Bluetooth, a porcentagem aparece se o headset a disponibilizar.".into())
+        if let Ok(Some(value)) = upower(&connection).await {
+            return value;
+        }
+        Report::Unavailable(
+            "O dongle USB não informou a bateria. No Bluetooth, a porcentagem aparece se o headset a disponibilizar.".into(),
+        )
+    })
 }
+
 enum Request {
     Refresh,
     Stop,
@@ -226,11 +242,11 @@ mod tests {
     }
     #[test]
     fn bluetooth_requires_connection_and_actual_measurement() {
-        use zbus::zvariant::Str;
+        use zbus::Str;
         let mut props = Properties::new();
-        props.insert("Name".into(), OwnedValue::from(Str::from("Fuxi-H3")));
-        props.insert("Connected".into(), OwnedValue::from(false));
-        let battery = HashMap::from([("Percentage".into(), OwnedValue::from(72u8))]);
+        props.insert("Name".into(), OwnedVariant::from(Str::from("Fuxi-H3")));
+        props.insert("Connected".into(), OwnedVariant::from(false));
+        let battery = HashMap::from([("Percentage".into(), OwnedVariant::from(72u8))]);
         let mut interfaces = HashMap::from([
             ("org.bluez.Device1".into(), props),
             ("org.bluez.Battery1".into(), battery),
@@ -243,7 +259,7 @@ mod tests {
             .unwrap()
             .get_mut("org.bluez.Device1")
             .unwrap()
-            .insert("Connected".into(), OwnedValue::from(true));
+            .insert("Connected".into(), OwnedVariant::from(true));
         assert!(matches!(
             bluez(&objects),
             Some(Report::Level { percent: 72.0, .. })

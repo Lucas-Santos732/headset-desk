@@ -67,7 +67,9 @@ impl HeadsetApp {
 }
 
 impl eframe::App for HeadsetApp {
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+    fn ui(&mut self, root_ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        let ctx = root_ui.ctx().clone();
+        let ctx = &ctx;
         if let Some(receiver) = &self.pending {
             match receiver.try_recv() {
                 Ok(result) => {
@@ -126,10 +128,10 @@ impl eframe::App for HeadsetApp {
                 Err(mpsc::TryRecvError::Empty) => {}
             }
         }
-        if self.audio_pending.is_none() {
-            if let Some(action) = self.queued.take() {
-                self.audio_action(ctx, action);
-            }
+        if self.audio_pending.is_none()
+            && let Some(action) = self.queued.take()
+        {
+            self.audio_action(ctx, action);
         }
         while let Ok(event) = self.backend.events.try_recv() {
             if self.audio_pending.is_some() {
@@ -165,15 +167,16 @@ impl eframe::App for HeadsetApp {
         }
         let ready = self.audio.as_ref().is_some_and(|s| s.software);
         let busy = self.audio_pending.is_some() && self.action_label.is_some();
-        egui::TopBottomPanel::bottom("connection_footer")
-            .exact_height(108.0)
+        egui::Panel::bottom("connection_footer")
+            .exact_size(108.0)
             .resizable(false)
+            .show_separator_line(false)
             .frame(
                 egui::Frame::new()
                     .fill(BG)
                     .inner_margin(egui::Margin::symmetric(24, 12)),
             )
-            .show(ctx, |ui| {
+            .show(root_ui, |ui| {
                 ui.separator();
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
@@ -241,128 +244,127 @@ impl eframe::App for HeadsetApp {
             });
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BG).inner_margin(24.0))
-            .show(ctx, |ui| {
-
-                    let ready = self.audio.as_ref().is_some_and(|s| s.software);
-                    let busy = self.audio_pending.is_some() && self.action_label.is_some();
-                    let microphone = self.audio.as_ref().and_then(|s| s.microphone.clone());
-                    let mic_ready = microphone.is_some();
-                    ui.horizontal(|ui| {
-                        ui.label(display("HEADSET DESK", 12.0).color(MUTED));
-                        ui.label(RichText::new("/  DEVICE CONTROL").size(10.0).color(DIM));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let (dot, _) = ui.allocate_exact_size(egui::vec2(7.0, 7.0), egui::Sense::hover());
-                            ui.painter().circle_filled(dot.center(), 2.5, if self.connected { TEXT } else { DIM });
-                            ui.label(RichText::new(if self.connected { "Dongle conectado" } else { "Dongle desconectado" }).size(11.0).color(MUTED));
-                        });
+            .show(root_ui, |ui| {
+                let ready = self.audio.as_ref().is_some_and(|s| s.software);
+                let busy = self.audio_pending.is_some() && self.action_label.is_some();
+                let microphone = self.audio.as_ref().and_then(|s| s.microphone.clone());
+                let mic_ready = microphone.is_some();
+                ui.horizontal(|ui| {
+                    ui.label(display("HEADSET DESK", 12.0).color(MUTED));
+                    ui.label(RichText::new("/  DEVICE CONTROL").size(10.0).color(DIM));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let (dot, _) = ui.allocate_exact_size(egui::vec2(7.0, 7.0), egui::Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 2.5, if self.connected { TEXT } else { DIM });
+                        ui.label(RichText::new(if self.connected { "Dongle conectado" } else { "Dongle desconectado" }).size(11.0).color(MUTED));
                     });
-                    ui.add_space(10.0);
-                    ui.label(display(crate::identity::NAME, 36.0));
-                    ui.label(RichText::new(crate::identity::COMPATIBILITY).size(11.0).color(MUTED));
-                    ui.add_space(5.0);
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("SEM FIO").size(10.0).color(MUTED));
-                        ui.label(RichText::new("/  2,4 GHz  /  ESTÉREO").size(10.0).color(DIM));
-                    });
-                    ui.add_space(16.0);
-                    let gap = 18.0;
-                    let side = ((ui.available_width() - 2.0 * gap) * 0.27).max(205.0);
-                    let middle = (ui.available_width() - 2.0 * side - 2.0 * gap).max(260.0);
-                    let mut volume_rect = egui::Rect::NOTHING;
-                    let mut mute_rect = egui::Rect::NOTHING;
-                    let mut mic_rect = egui::Rect::NOTHING;
-                    let mut info_rect = egui::Rect::NOTHING;
-                    let mut illustration_rect = egui::Rect::NOTHING;
-                    ui.spacing_mut().item_spacing.x = gap;
-                    ui.horizontal_top(|ui| {
-                        ui.allocate_ui_with_layout(egui::vec2(side, 408.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                            ui.set_width(side);
-                            volume_rect = card().show(ui, |ui| {
-                                ui.set_width((side - 40.0).max(160.0));
-                                ui.set_min_height(149.0);
-                                let response = level_control(ui, "Volume", &mut self.slider, self.audio.is_some(), ready && !busy);
-                                self.dragging = response.dragged();
-                                if response.drag_stopped() || (response.changed() && !response.dragged()) {
-                                    self.audio_action(ctx, Action::Volume(self.slider));
-                                }
-                                ui.label(RichText::new("Saída do headset").size(11.0).color(DIM));
-                            }).response.rect;
+                });
+                ui.add_space(10.0);
+                ui.label(display(crate::identity::NAME, 36.0));
+                ui.label(RichText::new(crate::identity::COMPATIBILITY).size(11.0).color(MUTED));
+                ui.add_space(5.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("SEM FIO").size(10.0).color(MUTED));
+                    ui.label(RichText::new("/  2,4 GHz  /  ESTÉREO").size(10.0).color(DIM));
+                });
+                ui.add_space(16.0);
+                let gap = 18.0;
+                let side = ((ui.available_width() - 2.0 * gap) * 0.27).max(205.0);
+                let middle = (ui.available_width() - 2.0 * side - 2.0 * gap).max(260.0);
+                let mut volume_rect = egui::Rect::NOTHING;
+                let mut mute_rect = egui::Rect::NOTHING;
+                let mut mic_rect = egui::Rect::NOTHING;
+                let mut info_rect = egui::Rect::NOTHING;
+                let mut illustration_rect = egui::Rect::NOTHING;
+                ui.spacing_mut().item_spacing.x = gap;
+                ui.horizontal_top(|ui| {
+                    ui.allocate_ui_with_layout(egui::vec2(side, 408.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                        ui.set_width(side);
+                        volume_rect = card().show(ui, |ui| {
+                            ui.set_width((side - 40.0).max(160.0));
+                            ui.set_min_height(149.0);
+                            let response = level_control(ui, "Volume", &mut self.slider, self.audio.is_some(), ready && !busy);
+                            self.dragging = response.dragged();
+                            if response.drag_stopped() || (response.changed() && !response.dragged()) {
+                                self.audio_action(ctx, Action::Volume(self.slider));
+                            }
+                            ui.label(RichText::new("Saída do headset").size(11.0).color(DIM));
+                        }).response.rect;
+                        ui.add_space(14.0);
+                        mute_rect = card().show(ui, |ui| {
+                            ui.set_width((side - 40.0).max(160.0));
+                            ui.set_min_height(151.0);
+                            ui.label(display("Mudo", 15.0));
                             ui.add_space(14.0);
-                            mute_rect = card().show(ui, |ui| {
-                                ui.set_width((side - 40.0).max(160.0));
-                                ui.set_min_height(151.0);
-                                ui.label(display("Mudo", 15.0));
-                                ui.add_space(14.0);
-                                let mut muted = self.audio.as_ref().is_some_and(|s| s.muted);
-                                if switch(ui, "Silenciar fone", &mut muted, ready && !busy) { self.audio_action(ctx, Action::Mute(muted)); }
-                                let mut mic_muted = microphone.as_ref().is_some_and(|m| m.muted);
-                                if switch(ui, "Silenciar microfone", &mut mic_muted, mic_ready && !busy) { self.audio_action(ctx, Action::MicrophoneMute(mic_muted)); }
-                                ui.add_space(6.0);
-                                ui.label(RichText::new("Controles independentes").size(10.0).color(DIM));
-                            }).response.rect;
-                        });
-                        ui.allocate_ui_with_layout(egui::vec2(middle, 408.0), egui::Layout::top_down(egui::Align::Center), |ui| {
-                            ui.set_width(middle);
-                            let (rect, _) = ui.allocate_exact_size(egui::vec2(middle, 358.0), egui::Sense::hover());
-                            illustration_rect = rect;
-                            let painter = ui.painter_at(rect);
-                            painter.circle_filled(rect.center(), (middle * 0.46).min(165.0), Color32::from_gray(18));
-                            painter.circle_stroke(rect.center(), (middle * 0.46).min(165.0), egui::Stroke::new(1.0, LINE));
-                            let image_size = egui::vec2((middle + 12.0).min(388.0), (middle + 12.0).min(388.0));
-                            let image_rect = egui::Rect::from_center_size(rect.center(), image_size);
-                            painter.image(self.headset.id(), image_rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
-                            ui.label(display("ILUSTRAÇÃO GENÉRICA", 11.0));
-                            ui.label(RichText::new("VISUAL PRÓPRIO DO HEADSET DESK").size(9.0).color(DIM));
-                        });
-                        ui.allocate_ui_with_layout(egui::vec2(side, 408.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                            ui.set_width(side);
-                            mic_rect = card().show(ui, |ui| {
-                                ui.set_width((side - 40.0).max(160.0));
-                                ui.set_min_height(149.0);
-                                let response = level_control(ui, "Microfone", &mut self.mic_slider, mic_ready, mic_ready && !busy);
-                                self.mic_dragging = response.dragged();
-                                if response.drag_stopped() || (response.changed() && !response.dragged()) {
-                                    self.audio_action(ctx, Action::MicrophoneVolume(self.mic_slider));
-                                }
-                                ui.label(RichText::new(if mic_ready { "Nível de entrada" } else { "Entrada indisponível" }).size(11.0).color(DIM));
-                            }).response.rect;
-                            ui.add_space(14.0);
-                            info_rect = card().show(ui, |ui| {
-                                ui.set_width((side - 40.0).max(160.0));
-                                ui.set_min_height(151.0);
-                                ui.label(display("Dispositivo", 15.0));
-                                ui.add_space(12.0);
-                                let (battery, source) = match &self.battery {
-                                    Some(crate::battery::Report::Level { percent, source }) => (format!("{percent:.0}%"), *source),
-                                    Some(crate::battery::Report::Error(_)) => ("Indisponível".into(), "Sem acesso à leitura"),
-                                    Some(crate::battery::Report::Unavailable(_)) => ("Não informada".into(), if self.connected { "Sem leitura pelo dongle USB" } else { "Sem dados de bateria" }),
-                                    None => ("Verificando".into(), "Consultando o sistema"),
-                                };
-                                info_row(ui, "Bateria", &battery);
-                                ui.label(RichText::new(source).size(9.0).color(DIM));
-                                ui.add_space(9.0);
-                                info_row(ui, "Conexão", if self.connected { "USB 2,4 GHz" } else { "Desconectado" });
-                                info_row(ui, "Áudio", "Estéreo");
-                                info_row(ui, "USB ID", "040b:0897");
-                            }).response.rect;
-                        });
+                            let mut muted = self.audio.as_ref().is_some_and(|s| s.muted);
+                            if switch(ui, "Silenciar fone", &mut muted, ready && !busy) { self.audio_action(ctx, Action::Mute(muted)); }
+                            let mut mic_muted = microphone.as_ref().is_some_and(|m| m.muted);
+                            if switch(ui, "Silenciar microfone", &mut mic_muted, mic_ready && !busy) { self.audio_action(ctx, Action::MicrophoneMute(mic_muted)); }
+                            ui.add_space(6.0);
+                            ui.label(RichText::new("Controles independentes").size(10.0).color(DIM));
+                        }).response.rect;
                     });
-                    // Subtle callouts follow the four groups in the supplied layout sketch.
-                    let photo = illustration_rect;
-                    callout(ui.painter(), volume_rect.right_center(), egui::pos2(photo.left() + photo.width() * 0.28, photo.top() + photo.height() * 0.45));
-                    callout(ui.painter(), mute_rect.right_center(), egui::pos2(photo.left() + photo.width() * 0.31, photo.top() + photo.height() * 0.76));
-                    callout(ui.painter(), mic_rect.left_center(), egui::pos2(photo.right() - photo.width() * 0.25, photo.top() + photo.height() * 0.28));
-                    callout(ui.painter(), info_rect.left_center(), egui::pos2(photo.right() - photo.width() * 0.24, photo.top() + photo.height() * 0.72));
-                    ui.add_space(20.0);
-                    ui.horizontal(|ui| {
-                        let mut awake = self.audio.as_ref().is_some_and(|s| s.keep_awake);
-                        ui.allocate_ui_with_layout(egui::vec2(220.0, 34.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                            if switch(ui, "Manter acordado", &mut awake, ready && !busy) { self.audio_action(ctx, Action::KeepAwake(awake)); }
-                        });
-                        ui.label(RichText::new("EXPERIMENTAL").size(9.0).color(DIM));
-                        if awake { ui.label(RichText::new(if self.audio.as_ref().is_some_and(|s| s.keep_awake_active) { "Fluxo silencioso ativo" } else { "Aguardando fluxo" }).size(11.0).color(MUTED)); }
+                    ui.allocate_ui_with_layout(egui::vec2(middle, 408.0), egui::Layout::top_down(egui::Align::Center), |ui| {
+                        ui.set_width(middle);
+                        let (rect, _) = ui.allocate_exact_size(egui::vec2(middle, 358.0), egui::Sense::hover());
+                        illustration_rect = rect;
+                        let painter = ui.painter_at(rect);
+                        painter.circle_filled(rect.center(), (middle * 0.46).min(165.0), Color32::from_gray(18));
+                        painter.circle_stroke(rect.center(), (middle * 0.46).min(165.0), egui::Stroke::new(1.0, LINE));
+                        let image_size = egui::vec2((middle + 12.0).min(388.0), (middle + 12.0).min(388.0));
+                        let image_rect = egui::Rect::from_center_size(rect.center(), image_size);
+                        painter.image(self.headset.id(), image_rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+                        ui.label(display("ILUSTRAÇÃO GENÉRICA", 11.0));
+                        ui.label(RichText::new("VISUAL PRÓPRIO DO HEADSET DESK").size(9.0).color(DIM));
                     });
-                    ui.label(RichText::new("Envia silêncio ao headset. Pode aumentar o consumo de bateria; o firmware pode ignorar o sinal.").size(10.0).color(DIM));
+                    ui.allocate_ui_with_layout(egui::vec2(side, 408.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                        ui.set_width(side);
+                        mic_rect = card().show(ui, |ui| {
+                            ui.set_width((side - 40.0).max(160.0));
+                            ui.set_min_height(149.0);
+                            let response = level_control(ui, "Microfone", &mut self.mic_slider, mic_ready, mic_ready && !busy);
+                            self.mic_dragging = response.dragged();
+                            if response.drag_stopped() || (response.changed() && !response.dragged()) {
+                                self.audio_action(ctx, Action::MicrophoneVolume(self.mic_slider));
+                            }
+                            ui.label(RichText::new(if mic_ready { "Nível de entrada" } else { "Entrada indisponível" }).size(11.0).color(DIM));
+                        }).response.rect;
+                        ui.add_space(14.0);
+                        info_rect = card().show(ui, |ui| {
+                            ui.set_width((side - 40.0).max(160.0));
+                            ui.set_min_height(151.0);
+                            ui.label(display("Dispositivo", 15.0));
+                            ui.add_space(12.0);
+                            let (battery, source) = match &self.battery {
+                                Some(crate::battery::Report::Level { percent, source }) => (format!("{percent:.0}%"), *source),
+                                Some(crate::battery::Report::Error(_)) => ("Indisponível".into(), "Sem acesso à leitura"),
+                                Some(crate::battery::Report::Unavailable(_)) => ("Não informada".into(), if self.connected { "Sem leitura pelo dongle USB" } else { "Sem dados de bateria" }),
+                                None => ("Verificando".into(), "Consultando o sistema"),
+                            };
+                            info_row(ui, "Bateria", &battery);
+                            ui.label(RichText::new(source).size(9.0).color(DIM));
+                            ui.add_space(9.0);
+                            info_row(ui, "Conexão", if self.connected { "USB 2,4 GHz" } else { "Desconectado" });
+                            info_row(ui, "Áudio", "Estéreo");
+                            info_row(ui, "USB ID", "040b:0897");
+                        }).response.rect;
+                    });
+                });
+                // Subtle callouts follow the four groups in the supplied layout sketch.
+                let photo = illustration_rect;
+                callout(ui.painter(), volume_rect.right_center(), egui::pos2(photo.left() + photo.width() * 0.28, photo.top() + photo.height() * 0.45));
+                callout(ui.painter(), mute_rect.right_center(), egui::pos2(photo.left() + photo.width() * 0.31, photo.top() + photo.height() * 0.76));
+                callout(ui.painter(), mic_rect.left_center(), egui::pos2(photo.right() - photo.width() * 0.25, photo.top() + photo.height() * 0.28));
+                callout(ui.painter(), info_rect.left_center(), egui::pos2(photo.right() - photo.width() * 0.24, photo.top() + photo.height() * 0.72));
+                ui.add_space(20.0);
+                ui.horizontal(|ui| {
+                    let mut awake = self.audio.as_ref().is_some_and(|s| s.keep_awake);
+                    ui.allocate_ui_with_layout(egui::vec2(220.0, 34.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                        if switch(ui, "Manter acordado", &mut awake, ready && !busy) { self.audio_action(ctx, Action::KeepAwake(awake)); }
+                    });
+                    ui.label(RichText::new("EXPERIMENTAL").size(9.0).color(DIM));
+                    if awake { ui.label(RichText::new(if self.audio.as_ref().is_some_and(|s| s.keep_awake_active) { "Fluxo silencioso ativo" } else { "Aguardando fluxo" }).size(11.0).color(MUTED)); }
+                });
+                ui.label(RichText::new("Envia silêncio ao headset. Pode aumentar o consumo de bateria; o firmware pode ignorar o sinal.").size(10.0).color(DIM));
             });
         if self.show_details {
             egui::Window::new("Detalhes da conexão")
@@ -407,14 +409,24 @@ impl eframe::App for HeadsetApp {
                 .collapsible(false)
                 .show(ctx, |ui| {
                     ui.label(display(crate::identity::NAME, 24.0));
-                    ui.label(RichText::new(format!("Versão {} · Código sob licença MIT", env!("CARGO_PKG_VERSION"))).color(MUTED));
+                    ui.label(
+                        RichText::new(format!(
+                            "Versão {} · Código sob licença MIT",
+                            env!("CARGO_PKG_VERSION")
+                        ))
+                        .color(MUTED),
+                    );
                     ui.label(crate::identity::COMPATIBILITY);
                     ui.add_space(14.0);
                     ui.label(crate::identity::LEGAL_NOTICE);
                     ui.add_space(8.0);
                     ui.label(crate::identity::NO_AFFILIATION);
                     ui.separator();
-                    ui.label(RichText::new(crate::identity::ARTWORK_NOTICE).size(11.0).color(MUTED));
+                    ui.label(
+                        RichText::new(crate::identity::ARTWORK_NOTICE)
+                            .size(11.0)
+                            .color(MUTED),
+                    );
                     ui.label(RichText::new("Ícone original do projeto. Fonte Russo One sob SIL Open Font License; veja THIRD_PARTY_NOTICES.md.").size(11.0).color(MUTED));
                 });
         }
@@ -550,9 +562,8 @@ fn switch(ui: &mut egui::Ui, caption: &str, value: &mut bool, enabled: bool) -> 
             egui::Sense::hover()
         },
     );
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, *value, caption)
-    });
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, *value, caption));
     let changed = enabled && response.clicked();
     if changed {
         *value = !*value;
@@ -627,31 +638,32 @@ fn configure_style(ctx: &egui::Context) {
         vec!["Russo One".into()],
     );
     ctx.set_fonts(fonts);
-    let mut style = (*ctx.style()).clone();
-    style.visuals = egui::Visuals::dark();
-    style.visuals.override_text_color = Some(TEXT);
-    style.visuals.panel_fill = BG;
-    style.visuals.extreme_bg_color = BG;
-    style.visuals.faint_bg_color = PANEL;
-    style.visuals.selection.bg_fill = TEXT;
-    style.visuals.selection.stroke = egui::Stroke::new(1.0, BG);
-    style.visuals.widgets.inactive.bg_fill = Color32::from_gray(48);
-    style.visuals.widgets.inactive.weak_bg_fill = Color32::from_gray(25);
-    style.visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, TEXT);
-    style.visuals.widgets.hovered.bg_fill = Color32::from_gray(95);
-    style.visuals.widgets.hovered.weak_bg_fill = Color32::from_gray(45);
-    style.visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, MUTED);
-    style.visuals.widgets.active.bg_fill = TEXT;
-    style.visuals.widgets.active.weak_bg_fill = Color32::from_gray(70);
-    style.visuals.widgets.active.fg_stroke = egui::Stroke::new(1.5, TEXT);
-    style.visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, LINE);
-    style.spacing.item_spacing = egui::vec2(9.0, 7.0);
-    style.spacing.button_padding = egui::vec2(12.0, 7.0);
-    style
-        .text_styles
-        .insert(egui::TextStyle::Body, egui::FontId::proportional(13.0));
-    style
-        .text_styles
-        .insert(egui::TextStyle::Button, egui::FontId::proportional(11.0));
-    ctx.set_style(style);
+    ctx.set_theme(egui::Theme::Dark);
+    ctx.all_styles_mut(|style| {
+        style.visuals = egui::Visuals::dark();
+        style.visuals.override_text_color = Some(TEXT);
+        style.visuals.panel_fill = BG;
+        style.visuals.extreme_bg_color = BG;
+        style.visuals.faint_bg_color = PANEL;
+        style.visuals.selection.bg_fill = TEXT;
+        style.visuals.selection.stroke = egui::Stroke::new(1.0, BG);
+        style.visuals.widgets.inactive.bg_fill = Color32::from_gray(48);
+        style.visuals.widgets.inactive.weak_bg_fill = Color32::from_gray(25);
+        style.visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, TEXT);
+        style.visuals.widgets.hovered.bg_fill = Color32::from_gray(95);
+        style.visuals.widgets.hovered.weak_bg_fill = Color32::from_gray(45);
+        style.visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, MUTED);
+        style.visuals.widgets.active.bg_fill = TEXT;
+        style.visuals.widgets.active.weak_bg_fill = Color32::from_gray(70);
+        style.visuals.widgets.active.fg_stroke = egui::Stroke::new(1.5, TEXT);
+        style.visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, LINE);
+        style.spacing.item_spacing = egui::vec2(9.0, 7.0);
+        style.spacing.button_padding = egui::vec2(12.0, 7.0);
+        style
+            .text_styles
+            .insert(egui::TextStyle::Body, egui::FontId::proportional(13.0));
+        style
+            .text_styles
+            .insert(egui::TextStyle::Button, egui::FontId::proportional(11.0));
+    });
 }

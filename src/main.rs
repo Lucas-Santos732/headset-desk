@@ -2,6 +2,7 @@ use std::{env, fs, io, path::Path, process::ExitCode};
 
 mod audio;
 mod battery;
+mod fs_safe;
 mod gui;
 mod identity;
 mod monitor;
@@ -21,6 +22,11 @@ fn is_headset(path: &Path) -> bool {
         && read(path.join("idProduct")).ok().as_deref() == Some(PRODUCT)
 }
 
+fn card_number(name: &str) -> Option<&str> {
+    name.strip_prefix("card")
+        .filter(|index| !index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
 fn diagnose() -> io::Result<String> {
     let mut lines = Vec::new();
     let mut count = 0;
@@ -28,14 +34,14 @@ fn diagnose() -> io::Result<String> {
         let entry = entry?;
         if is_headset(&entry.path()) {
             count += 1;
-            lines.push(format!(
-                "Dongle: {} ({VENDOR}:{PRODUCT})",
-                entry.file_name().to_string_lossy()
-            ));
-            lines.push(format!(
-                "Produto: {}",
-                read(entry.path().join("product")).unwrap_or_else(|_| "não informado".into())
-            ));
+            let bus_name = fs_safe::sanitize_text(&entry.file_name().to_string_lossy());
+            let product = read(entry.path().join("product"))
+                .map(|value| fs_safe::sanitize_text(&value))
+                .ok()
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| "não informado".into());
+            lines.push(format!("Dongle: {bus_name} ({VENDOR}:{PRODUCT})"));
+            lines.push(format!("Produto: {product}"));
         }
     }
     if count == 0 {
@@ -47,29 +53,23 @@ fn diagnose() -> io::Result<String> {
         let entry = entry?;
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if !name.strip_prefix("card").is_some_and(|index| {
-            !index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit())
-        }) {
+        let Some(index) = card_number(&name) else {
             continue;
-        }
+        };
         let device = fs::canonicalize(entry.path().join("device"))?;
         if device.ancestors().any(is_headset) {
             cards += 1;
-            let id = read(entry.path().join("id"))?;
-            lines.push(format!("Placa ALSA: {name}, identificador: {id}"));
+            let id = fs_safe::sanitize_text(&read(entry.path().join("id"))?);
+            lines.push(format!("Placa ALSA: card{index}, identificador: {id}"));
             lines.push(format!(
-                "Para inspecionar os controles: amixer -c {id} contents"
+                "Para inspecionar os controles: amixer -c {index} contents"
             ));
         }
     }
     if cards == 0 {
-        lines.push(format!(
-            "Nenhuma placa ALSA associada ao dongle foi encontrada."
-        ));
+        lines.push("Nenhuma placa ALSA associada ao dongle foi encontrada.".into());
     }
-    lines.push(format!(
-        "Diagnóstico concluído. Nenhuma configuração foi alterada."
-    ));
+    lines.push("Diagnóstico concluído. Nenhuma configuração foi alterada.".into());
     Ok(lines.join("\n"))
 }
 
@@ -112,7 +112,10 @@ fn main() -> ExitCode {
             Ok(s) => {
                 println!(
                     "Saída: {}\nVolume: {:.0}%\nMudo: {}\nSoftware: {}",
-                    s.name, s.volume, s.muted, s.software
+                    fs_safe::sanitize_text(&s.name),
+                    s.volume,
+                    s.muted,
+                    s.software
                 );
                 ExitCode::SUCCESS
             }
@@ -141,5 +144,19 @@ fn main() -> ExitCode {
             eprintln!("Argumentos inválidos. Use --help.");
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_only_numeric_alsa_card_names() {
+        assert_eq!(card_number("card0"), Some("0"));
+        assert_eq!(card_number("card12"), Some("12"));
+        assert_eq!(card_number("card"), None);
+        assert_eq!(card_number("card1;rm"), None);
+        assert_eq!(card_number("controlC0"), None);
     }
 }

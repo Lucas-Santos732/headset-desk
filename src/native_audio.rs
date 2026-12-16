@@ -123,6 +123,9 @@ impl Client {
         result
     }
     fn microphone_volume(&mut self, name: &str, channels: u8, percent: f32) -> Result<()> {
+        if !(1..=pulse::volume::ChannelVolumes::CHANNELS_MAX).contains(&channels) {
+            return Err("Canais do microfone inválidos".into());
+        }
         let mut volumes = pulse::volume::ChannelVolumes::default();
         volumes.set(
             channels,
@@ -296,13 +299,7 @@ impl Client {
         }
         self.stop_keep_awake();
         let directory = crate::preferences::lock_directory()?;
-        std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
-        let lock = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(directory.join("keep-awake.lock"))
+        let lock = crate::fs_safe::open_lock_file(&directory.join("keep-awake.lock"))
             .map_err(|e| e.to_string())?;
         match lock.try_lock() {
             Ok(()) => {}
@@ -525,6 +522,16 @@ pub fn stop_keep_awake() {
     });
 }
 
+pub fn sources() -> Result<String> {
+    with(|c| c.sources())
+}
+pub fn microphone_volume(name: &str, channels: u8, percent: f32) -> Result<()> {
+    with(|c| c.microphone_volume(name, channels, percent))
+}
+pub fn microphone_mute(name: &str, muted: bool) -> Result<()> {
+    with(|c| c.microphone_mute(name, muted))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -572,14 +579,4 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
-}
-
-pub fn sources() -> Result<String> {
-    with(|c| c.sources())
-}
-pub fn microphone_volume(name: &str, channels: u8, percent: f32) -> Result<()> {
-    with(|c| c.microphone_volume(name, channels, percent))
-}
-pub fn microphone_mute(name: &str, muted: bool) -> Result<()> {
-    with(|c| c.microphone_mute(name, muted))
 }

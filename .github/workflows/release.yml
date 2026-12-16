@@ -1,0 +1,140 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da versão (ex: v0.1.0). Se vazio, usa v<version> do Cargo.toml."
+        required: false
+        type: string
+      draft:
+        description: "Criar release como rascunho (draft)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+env:
+  CARGO_BUILD_JOBS: 4
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve and validate version
+        id: version
+        run: |
+          CARGO_VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="v${CARGO_VERSION}"
+          fi
+
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Erro: tag inválida '$TAG'. Use o formato vX.Y.Z (ex: v0.1.0)."
+            exit 1
+          fi
+
+          TAG_VERSION="${TAG#v}"
+          if [ "$TAG_VERSION" != "$CARGO_VERSION" ]; then
+            echo "Erro: versão da tag ($TAG_VERSION) difere de Cargo.toml ($CARGO_VERSION)."
+            echo "Atualize [package].version em Cargo.toml antes de publicar a tag $TAG."
+            exit 1
+          fi
+
+          IS_PRERELEASE="false"
+          if [[ "$TAG_VERSION" == *-* ]]; then
+            IS_PRERELEASE="true"
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$CARGO_VERSION" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libpulse-dev libudev-dev libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libgl1-mesa-dev desktop-file-utils
+
+      - name: Set up Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          rustup default stable
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Lint with Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Test without hardware
+        run: cargo test --locked
+
+      - name: Build release
+        run: cargo build --release --locked
+
+      - name: Validate launcher and executable
+        run: |
+          desktop-file-validate headset-desk.desktop
+          ./target/release/headset-desk --help
+
+      - name: Package release artifacts
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          BUNDLE_NAME="headset-desk-${TAG}-linux-x86_64"
+          STAGE_DIR="$RUNNER_TEMP/$BUNDLE_NAME"
+          DIST_DIR="$RUNNER_TEMP/dist"
+
+          mkdir -p "$STAGE_DIR/target/release" "$STAGE_DIR/assets" "$STAGE_DIR/scripts" "$DIST_DIR"
+
+          cp target/release/headset-desk "$STAGE_DIR/target/release/headset-desk"
+          cp headset-desk.desktop "$STAGE_DIR/"
+          cp README.md LICENSE THIRD_PARTY_NOTICES.md "$STAGE_DIR/"
+          cp scripts/install.py "$STAGE_DIR/scripts/"
+          cp -r assets/icons "$STAGE_DIR/assets/"
+
+          tar -C "$RUNNER_TEMP" -czf "$DIST_DIR/${BUNDLE_NAME}.tar.gz" "$BUNDLE_NAME"
+          cp target/release/headset-desk "$DIST_DIR/headset-desk-${TAG}-linux-x86_64"
+
+          (
+            cd "$DIST_DIR"
+            sha256sum "${BUNDLE_NAME}.tar.gz" "headset-desk-${TAG}-linux-x86_64" > SHA256SUMS.txt
+          )
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          DIST_DIR="$RUNNER_TEMP/dist"
+          FLAGS=(--title "Headset Desk $TAG" --generate-notes)
+
+          if [ "${{ steps.version.outputs.prerelease }}" = "true" ]; then
+            FLAGS+=(--prerelease)
+          fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.draft }}" = "true" ]; then
+            FLAGS+=(--draft)
+          fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            FLAGS+=(--target "${{ github.sha }}")
+          fi
+
+          gh release create "$TAG" \
+            "$DIST_DIR/headset-desk-${TAG}-linux-x86_64.tar.gz" \
+            "$DIST_DIR/headset-desk-${TAG}-linux-x86_64" \
+            "$DIST_DIR/SHA256SUMS.txt" \
+            "${FLAGS[@]}"
